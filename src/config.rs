@@ -160,7 +160,9 @@ impl Config {
             if let Some(path_str) = path.to_str()
                 && let Ok(expanded) = shellexpand::full(path_str)
             {
-                results.insert(PathBuf::from(expanded.to_string()));
+                let path = PathBuf::from(expanded.to_string());
+
+                results.insert(path.canonicalize().unwrap_or(path));
             }
         }
 
