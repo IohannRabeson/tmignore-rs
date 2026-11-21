@@ -314,6 +314,37 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn test_ignored_directory_spelled_differently_from_the_search_directory() {
+        let mut builder = crate::commands::tests::time_machine_visible_builder();
+        let real = builder.add_directory("real");
+        builder.add_text_file("real/ignored/repository/.gitignore", "a\n");
+        builder.add_empty_file("real/ignored/repository/a");
+        builder.add_symlink_to("link", &real);
+        let temp_dir = builder.build().unwrap();
+        let real_path = temp_dir.path_of(&real);
+        crate::commands::tests::init_git_repository(real_path.join("ignored/repository"));
+
+        let json = serde_json::json!({
+            "search_directories": [temp_dir.join("link")],
+            "ignored_directories": [real_path.join("ignored")],
+            "whitelist_patterns": [],
+            "threads": 4,
+            "debounce_duration": "5s",
+        });
+        let config = crate::config::Config::load(json.to_string().as_bytes()).unwrap();
+        let mut cache = Cache::open_in_memory().unwrap();
+
+        super::execute(&config, &mut cache, false, false).unwrap();
+
+        assert_eq!(
+            Vec::<std::path::PathBuf>::new(),
+            cache.paths().unwrap(),
+            "the ignored directory is inside the search directory reached through a symlink, so \
+             the full scan must skip it whichever spelling the configuration uses"
+        );
+    }
+
+    #[test]
     fn test_overlapping_search_directories_scan_every_repository_once() {
         let mut builder = crate::commands::tests::time_machine_visible_builder();
         let nested = builder.add_directory("nested");
