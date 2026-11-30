@@ -157,6 +157,16 @@ fn sort_and_dedup(exclusions: &mut Vec<Exclusion>) {
     exclusions.dedup();
 }
 
+fn resolve_parent(path: &Path) -> PathBuf {
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(file_name)) => match parent.canonicalize() {
+            Ok(parent) => parent.join(file_name),
+            Err(_) => resolve_parent(parent).join(file_name),
+        },
+        _ => path.to_path_buf(),
+    }
+}
+
 fn join_thread<T>(thread_handle: std::thread::JoinHandle<T>) -> anyhow::Result<T> {
     let thread_name = thread_handle
         .thread()

@@ -88,8 +88,12 @@ fn scan_paths(
     context: &mut HandleEventContext<'_>,
     dirty_paths: &BTreeSet<PathBuf>,
 ) -> anyhow::Result<()> {
+    let dirty_paths: BTreeSet<PathBuf> = dirty_paths
+        .iter()
+        .map(|path| super::resolve_parent(path))
+        .collect();
     let mut repositories_to_scan =
-        find_repositories_to_scan(dirty_paths, context.config, context.cache)?;
+        find_repositories_to_scan(&dirty_paths, context.config, context.cache)?;
 
     while let Some((repository_to_scan, changed_paths)) = repositories_to_scan.pop_first() {
         for repository_path in scan_repository(context, &repository_to_scan, &changed_paths)? {
@@ -1756,6 +1760,31 @@ mod tests {
             BTreeSet::from([new_log_path]),
             "'src' holds a tracked file so git does not collapse it: the new ignored file is a \
              new entry of git ls-files and no cached exclusion covers it, so it must be excluded"
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn test_rescan_excludes_a_new_ignored_file_changed_through_a_symlink() {
+        let (temp_dir, main_path) = create_main_repository("*.log\n");
+        let link_path = temp_dir.join("link_to_main");
+        let mut cache = Cache::open_in_memory().unwrap();
+
+        std::os::unix::fs::symlink(&main_path, &link_path).unwrap();
+        full_scan(&mut cache, &main_path);
+        std::fs::write(main_path.join("new.log"), "").unwrap();
+
+        let cached_paths = rescan(
+            &mut cache,
+            &main_path,
+            BTreeSet::from([link_path.join("new.log")]),
+        );
+
+        assert_eq!(
+            cached_paths,
+            BTreeSet::from([main_path.join("new.log")]),
+            "the changed path is spelled through a symlink to the repository, so it must be \
+             resolved to its real path before it is compared with the search directories"
         );
     }
 
