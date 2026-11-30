@@ -96,7 +96,6 @@ pub fn find_ignored_files(repository_directory: impl AsRef<Path>) -> anyhow::Res
         return Ok(vec![]);
     }
 
-    let absolute_repository_directory = std::path::absolute(repository_directory)?;
     let canonical_repository_directory = match repository_directory.canonicalize() {
         Ok(path) => path,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
@@ -132,7 +131,7 @@ pub fn find_ignored_files(repository_directory: impl AsRef<Path>) -> anyhow::Res
         .filter_map(|bytes| {
             std::str::from_utf8(bytes)
                 .ok()
-                .map(|s| absolute_repository_directory.join(s))
+                .map(|s| canonical_repository_directory.join(s))
         })
         .collect())
 }
@@ -553,7 +552,7 @@ mod tests {
     }
 
     #[test]
-    fn test_find_ignored_files_returns_paths_in_the_given_form() {
+    fn test_find_ignored_files_returns_canonical_paths() {
         let mut builder = TempDirectoryBuilder::default();
         let repository = builder.add_directory("repository");
         builder.in_directory(&repository, |builder| {
@@ -570,10 +569,9 @@ mod tests {
 
         assert_eq!(
             ignored_files,
-            vec![symlink_path.join("ignored")],
-            "find_ignored_files must return paths built from the path it was given, \
-             not from its canonicalized form, so callers can match them against paths \
-             derived the same way (e.g. cached paths, filesystem watcher events)"
+            vec![repository_path.canonicalize().unwrap().join("ignored")],
+            "find_ignored_files must return paths built from the canonical repository \
+             directory, so each path has a single spelling whatever path it was given"
         );
     }
 

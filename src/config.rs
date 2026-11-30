@@ -148,7 +148,7 @@ impl Config {
         Ok(config)
     }
 
-    fn expand(config: &mut Config) {
+    pub(crate) fn expand(config: &mut Config) {
         config.search_directories = Self::expand_paths(&config.search_directories);
         config.ignored_directories = Self::expand_paths(&config.ignored_directories);
     }

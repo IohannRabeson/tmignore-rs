@@ -307,6 +307,7 @@ mod tests {
         config
             .search_directories
             .insert(repository_path.join("build"));
+        crate::config::Config::expand(&mut config);
         crate::commands::run::execute(&config, &mut cache, false, false).unwrap();
         super::execute(&config, &cache, &[temp_dir.path_of(&file)], &mut output).unwrap();
 
@@ -314,11 +315,11 @@ mod tests {
             format!(
                 "{}\n  Rules: excluded by '{build}'\n  Exclusion list: listed through '{build}'\n  \
                  Time Machine: excluded\n",
-                link_path.join("build/file").display(),
-                build = link_path.join("build").display()
+                temp_dir.path_of(&file).display(),
+                build = repository_path.join("build").display()
             ),
             String::from_utf8(output).unwrap(),
-            "the full scan reaches the path only through the outer search directory, so the path \
+            "the configuration resolves the search directories to their real path, so the path \
              must be spelled through it"
         );
     }
@@ -360,17 +361,18 @@ mod tests {
         let (temp_dir, ..) = crate::commands::tests::create_repository(None);
         let mut cache = Cache::open_in_memory().unwrap();
         let link_path = temp_dir.join("link_to_root");
-        let config = crate::commands::tests::create_config(&link_path);
+        let mut config = crate::commands::tests::create_config(&link_path);
         let mut output = Vec::new();
 
         std::os::unix::fs::symlink(temp_dir.path(), &link_path).unwrap();
+        crate::config::Config::expand(&mut config);
         crate::commands::run::execute(&config, &mut cache, false, false).unwrap();
         super::execute(&config, &cache, &[temp_dir.join("a")], &mut output).unwrap();
 
         assert_eq!(
             format!(
                 "{}\n  Rules: excluded\n  Exclusion list: listed\n  Time Machine: excluded\n",
-                link_path.join("a").display()
+                temp_dir.join("a").display()
             ),
             String::from_utf8(output).unwrap()
         );
