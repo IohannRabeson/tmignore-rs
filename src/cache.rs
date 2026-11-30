@@ -9,7 +9,7 @@ use anyhow::anyhow;
 use chrono::{DateTime, Utc};
 use log::{debug, info};
 use rusqlite::{Connection, Row, Transaction, params};
-use rusqlite_migration::{M, Migrations};
+use rusqlite_migration::{HookResult, M, Migrations};
 
 use crate::diff::{Diff, Exclusion};
 
@@ -38,12 +38,53 @@ fn path_to_bytes(path: &Path) -> &[u8] {
     path.as_os_str().as_bytes()
 }
 
-const MIGRATIONS_SLICE: &[M<'_>] = &[
-    M::up(include_str!("sql/v0.sql")),
-    M::up(include_str!("sql/v1.sql")),
-    M::up(include_str!("sql/v2.sql")),
-];
-const MIGRATIONS: Migrations<'_> = Migrations::from_slice(MIGRATIONS_SLICE);
+fn migrations() -> Migrations<'static> {
+    Migrations::new(vec![
+        M::up(include_str!("sql/v0.sql")),
+        M::up(include_str!("sql/v1.sql")),
+        M::up(include_str!("sql/v2.sql")),
+        M::up_with_hook("", resolve_cached_paths),
+    ])
+}
+
+fn resolve_existing_path(path: &Path) -> PathBuf {
+    if path.symlink_metadata().is_ok() {
+        crate::commands::resolve_parent(path)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+fn resolve_cached_paths(transaction: &Transaction) -> HookResult {
+    let rows = transaction
+        .prepare("SELECT path, repository FROM paths")?
+        .query_map(params![], |row| {
+            let path: Vec<u8> = row.get(0)?;
+            let repository: Option<Vec<u8>> = row.get(1)?;
+
+            Ok((
+                PathBuf::from(OsStr::from_bytes(&path)),
+                repository.map(|bytes| PathBuf::from(OsStr::from_bytes(&bytes))),
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    transaction.execute("DELETE FROM paths", params![])?;
+
+    let mut insert_stmt =
+        transaction.prepare("INSERT OR IGNORE INTO paths (path, repository) VALUES (?, ?)")?;
+
+    for (path, repository) in rows {
+        let repository = repository.as_deref().map(resolve_existing_path);
+
+        insert_stmt.execute(params![
+            path_to_bytes(&resolve_existing_path(&path)),
+            repository.as_deref().map(path_to_bytes)
+        ])?;
+    }
+
+    Ok(())
+}
 
 impl Cache {
     /// Open or create a `Cache` and setup or update the schema.
@@ -124,7 +165,7 @@ impl Cache {
     }
 
     fn setup(&mut self) -> anyhow::Result<()> {
-        MIGRATIONS.to_latest(&mut self.connection.borrow_mut())?;
+        migrations().to_latest(&mut self.connection.borrow_mut())?;
         Ok(())
     }
 
@@ -320,12 +361,29 @@ pub(crate) mod tests {
     use rstest::rstest;
     use temp_dir_builder::TempDirectoryBuilder;
 
-    use crate::{
-        cache::{MIGRATIONS_SLICE, OpenOrCreateError},
-        diff::Exclusion,
-    };
+    use crate::{cache::OpenOrCreateError, diff::Exclusion};
 
     use super::Cache;
+
+    fn latest_version() -> u32 {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+
+        u32::try_from(super::migrations().pending_migrations(&connection).unwrap()).unwrap()
+    }
+
+    fn write_version_3_cache(
+        cache_file_path: &Path,
+        exclusions: impl IntoIterator<Item = Exclusion>,
+    ) {
+        let mut connection = rusqlite::Connection::open(cache_file_path).unwrap();
+
+        super::migrations().to_version(&mut connection, 3).unwrap();
+        Cache {
+            connection: std::cell::RefCell::new(connection),
+        }
+        .add_paths(exclusions.into_iter())
+        .unwrap();
+    }
 
     pub(crate) fn write_version_1_cache(cache_file_path: &Path, paths: &[PathBuf]) {
         let connection = rusqlite::Connection::open(cache_file_path).unwrap();
@@ -356,7 +414,7 @@ pub(crate) mod tests {
 
     #[test]
     fn test_migrations() {
-        assert!(super::MIGRATIONS.validate().is_ok());
+        assert!(super::migrations().validate().is_ok());
     }
 
     #[test]
@@ -424,7 +482,7 @@ pub(crate) mod tests {
         let cache = Cache::open_in_memory().unwrap();
         let version = cache.get_version().unwrap();
 
-        assert_eq!(u32::try_from(MIGRATIONS_SLICE.len()), Ok(version));
+        assert_eq!(latest_version(), version);
     }
 
     #[test]
@@ -603,10 +661,7 @@ pub(crate) mod tests {
 
         let cache = Cache::open(&cache_file_path).unwrap();
 
-        assert_eq!(
-            u32::try_from(MIGRATIONS_SLICE.len()),
-            Ok(cache.get_version().unwrap())
-        );
+        assert_eq!(latest_version(), cache.get_version().unwrap());
         assert_eq!(
             2,
             cache.paths().unwrap().len(),
@@ -621,6 +676,47 @@ pub(crate) mod tests {
             cache.find_diff(&[]).unwrap().removed.len(),
             "a full scan must still see them, otherwise an exclusion that is no longer gitignored \
              would stay in the Time Machine exclusion list forever"
+        );
+    }
+
+    #[test]
+    fn test_open_resolves_the_cached_paths_to_their_real_path() {
+        let mut builder = TempDirectoryBuilder::default();
+        builder.add_empty_file("real/repository/ignored");
+        let temp_dir = builder.build().unwrap();
+        let repository_path = temp_dir.join("real/repository").canonicalize().unwrap();
+        let link_repository_path = temp_dir.join("link/repository");
+        let cache_file_path = temp_dir.join("cache.db");
+
+        std::os::unix::fs::symlink(temp_dir.join("real"), temp_dir.join("link")).unwrap();
+        write_version_3_cache(
+            &cache_file_path,
+            [
+                Exclusion::new(
+                    link_repository_path.join("ignored"),
+                    link_repository_path.clone(),
+                ),
+                Exclusion::new(repository_path.join("ignored"), repository_path.clone()),
+                Exclusion::new(
+                    link_repository_path.join("missing"),
+                    link_repository_path.clone(),
+                ),
+            ],
+        );
+
+        let cache = Cache::open(&cache_file_path).unwrap();
+        let mut paths = cache.paths_created_by(&repository_path).unwrap();
+
+        paths.sort();
+        assert_eq!(
+            vec![
+                link_repository_path.join("missing"),
+                repository_path.join("ignored"),
+            ],
+            paths,
+            "the migration must resolve each cached path and its repository to their real path \
+             and merge the duplicates, but keep the spelling of a path that no longer exists so \
+             the cleanup can still remove it"
         );
     }
 
