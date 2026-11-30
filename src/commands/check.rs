@@ -1,5 +1,4 @@
 use std::{
-    collections::BTreeSet,
     io::Write,
     path::{Path, PathBuf},
 };
@@ -9,44 +8,17 @@ use log::error;
 
 use crate::{
     cache::Cache,
-    commands::rules::{Excluded, Status, Whitelist},
+    commands::rules::{Excluded, Whitelist},
     config::Config,
     timemachine,
 };
 
-fn resolve(
-    path: &Path,
-    search_directories: &BTreeSet<PathBuf>,
-) -> std::io::Result<BTreeSet<PathBuf>> {
-    let canonical_path = match (path.parent(), path.file_name()) {
-        (Some(parent), Some(file_name)) if path.symlink_metadata()?.file_type().is_symlink() => {
-            parent.canonicalize()?.join(file_name)
-        }
-        _ => path.canonicalize()?,
-    };
-
-    let spellings: BTreeSet<PathBuf> = search_directories
-        .iter()
-        .filter_map(|search_directory| {
-            let canonical_search_directory = search_directory.canonicalize().ok()?;
-            let relative_path = canonical_path
-                .strip_prefix(canonical_search_directory)
-                .ok()?;
-
-            Some(
-                search_directory
-                    .iter()
-                    .chain(relative_path.iter())
-                    .collect(),
-            )
-        })
-        .collect();
-
-    Ok(if spellings.is_empty() {
-        BTreeSet::from([canonical_path])
+fn resolve(path: &Path) -> std::io::Result<PathBuf> {
+    if path.symlink_metadata()?.file_type().is_symlink() {
+        Ok(super::resolve_parent(path))
     } else {
-        spellings
-    })
+        path.canonicalize()
+    }
 }
 
 pub fn execute(
@@ -83,26 +55,10 @@ fn check_path(
     writer: &mut impl Write,
 ) -> anyhow::Result<()> {
     let path = std::path::absolute(path)?;
-    let spellings = resolve(&path, &config.search_directories)
-        .with_context(|| format!("Failed to read '{}'", path.display()))?;
-    let mut checked = None;
-
-    for spelling in spellings {
-        let status = super::rules::status(&spelling, config, whitelist)?;
-        let covering_path = cache.find_covering_path(&spelling)?;
-        let found = matches!(status, Status::Excluded(_)) || covering_path.is_some();
-
-        if found || checked.is_none() {
-            checked = Some((spelling, status, covering_path));
-        }
-        if found {
-            break;
-        }
-    }
-
-    let Some((path, status, covering_path)) = checked else {
-        bail!("Failed to resolve '{}'", path.display());
-    };
+    let path =
+        resolve(&path).with_context(|| format!("Failed to read '{}'", path.display()))?;
+    let status = super::rules::status(&path, config, whitelist)?;
+    let covering_path = cache.find_covering_path(&path)?;
     let listed = match covering_path.map(|covering_path| Excluded::by(covering_path, &path)) {
         Some(Excluded::Directly) => String::from("listed"),
         Some(Excluded::ByAncestor(ancestor)) => {
