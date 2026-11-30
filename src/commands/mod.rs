@@ -157,7 +157,7 @@ fn sort_and_dedup(exclusions: &mut Vec<Exclusion>) {
     exclusions.dedup();
 }
 
-fn resolve_parent(path: &Path) -> PathBuf {
+pub(crate) fn resolve_parent(path: &Path) -> PathBuf {
     match (path.parent(), path.file_name()) {
         (Some(parent), Some(file_name)) => match parent.canonicalize() {
             Ok(parent) => parent.join(file_name),

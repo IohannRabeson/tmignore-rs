@@ -55,8 +55,7 @@ fn check_path(
     writer: &mut impl Write,
 ) -> anyhow::Result<()> {
     let path = std::path::absolute(path)?;
-    let path =
-        resolve(&path).with_context(|| format!("Failed to read '{}'", path.display()))?;
+    let path = resolve(&path).with_context(|| format!("Failed to read '{}'", path.display()))?;
     let status = super::rules::status(&path, config, whitelist)?;
     let covering_path = cache.find_covering_path(&path)?;
     let listed = match covering_path.map(|covering_path| Excluded::by(covering_path, &path)) {
