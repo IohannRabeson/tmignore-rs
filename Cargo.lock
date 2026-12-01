@@ -1029,7 +1029,7 @@ dependencies = [
  "regex",
  "relative-path",
  "rustc_version",
- "syn 3.0.9",
+ "syn 3.0.10",
  "unicode-ident",
 ]
 
