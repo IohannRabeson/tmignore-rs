@@ -75,7 +75,8 @@ fn resolve_cached_paths(transaction: &Transaction) -> HookResult {
         transaction.prepare("INSERT OR IGNORE INTO paths (path, repository) VALUES (?, ?)")?;
 
     for (path, repository) in rows {
-        let repository = repository.as_deref().map(resolve_existing_path);
+        let repository =
+            repository.map(|repository| repository.canonicalize().unwrap_or(repository));
 
         insert_stmt.execute(params![
             path_to_bytes(&resolve_existing_path(&path)),
@@ -717,6 +718,29 @@ pub(crate) mod tests {
             "the migration must resolve each cached path and its repository to their real path \
              and merge the duplicates, but keep the spelling of a path that no longer exists so \
              the cleanup can still remove it"
+        );
+    }
+
+    #[test]
+    fn test_open_resolves_a_cached_repository_given_through_a_symlink() {
+        let mut builder = TempDirectoryBuilder::default();
+        builder.add_empty_file("repository/ignored");
+        let temp_dir = builder.build().unwrap();
+        let repository_path = temp_dir.join("repository").canonicalize().unwrap();
+        let link_path = temp_dir.join("link_to_repository");
+        let cache_file_path = temp_dir.join("cache.db");
+
+        std::os::unix::fs::symlink(&repository_path, &link_path).unwrap();
+        write_version_3_cache(
+            &cache_file_path,
+            [Exclusion::new(link_path.join("ignored"), link_path.clone())],
+        );
+
+        let cache = Cache::open(&cache_file_path).unwrap();
+
+        assert_eq!(
+            vec![repository_path.join("ignored")],
+            cache.paths_created_by(&repository_path).unwrap(),
         );
     }
 
