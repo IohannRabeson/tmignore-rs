@@ -9,7 +9,6 @@
   outputs = { self, nixpkgs, flake-utils }:
     flake-utils.lib.eachSystem [
       "aarch64-darwin"
-      "x86_64-darwin"
     ] (system:
       let
         pkgs = import nixpkgs { inherit system; };
@@ -54,7 +53,7 @@
             description = "Makes Time Machine respect .gitignore files";
             homepage = "https://github.com/IohannRabeson/tmignore-rs";
             license = licenses.mit;
-            platforms = [ "aarch64-darwin" "x86_64-darwin" ];
+            platforms = [ "aarch64-darwin" ];
             mainProgram = "tmignore-rs";
           };
         };
