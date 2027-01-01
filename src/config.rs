@@ -6,6 +6,7 @@ use std::{
     time::Duration,
 };
 
+use jiff::fmt::friendly::{SpanParser, SpanPrinter};
 use log::debug;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -33,9 +34,9 @@ fn serialize_human_time<S>(value: &Duration, serializer: S) -> Result<S::Ok, S::
 where
     S: Serializer,
 {
-    let s = humantime::format_duration(*value);
+    let s = SpanPrinter::new().unsigned_duration_to_string(value);
 
-    serializer.serialize_str(&s.to_string())
+    serializer.serialize_str(&s)
 }
 
 fn deserialize_human_time<'de, D>(deserializer: D) -> Result<Duration, D::Error>
@@ -44,7 +45,7 @@ where
 {
     let s: String = Deserialize::deserialize(deserializer)?;
 
-    match humantime::parse_duration(&s) {
+    match SpanParser::new().parse_unsigned_duration(&s) {
         Ok(duration) => Ok(duration),
         Err(error) => {
             const HELP_URL: &str =
