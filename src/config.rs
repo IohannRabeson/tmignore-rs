@@ -45,6 +45,10 @@ where
 {
     let s: String = Deserialize::deserialize(deserializer)?;
 
+    if s == "0" {
+        return Ok(Duration::ZERO);
+    }
+
     match SpanParser::new().parse_unsigned_duration(&s) {
         Ok(duration) => Ok(duration),
         Err(error) => {
@@ -236,7 +240,7 @@ impl Default for Config {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::{path::PathBuf, time::Duration};
 
     use temp_dir_builder::TempDirectoryBuilder;
 
@@ -412,5 +416,19 @@ mod tests {
 
         assert!(result.is_err());
         assert!(result.unwrap_err().is::<ValidationError>());
+    }
+
+    #[test]
+    fn test_debounce_duration_zero_without_unit() {
+        let json = r#"
+{ "search_directories": ["~"],
+  "ignored_directories": [],
+  "whitelist_patterns": [],
+  "threads": 4,
+  "debounce_duration": "0" }
+"#;
+        let config = Config::load(json.as_bytes()).unwrap();
+
+        assert_eq!(Duration::ZERO, config.debounce_duration);
     }
 }
