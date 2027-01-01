@@ -46,6 +46,7 @@ jobs:
       - name: Zip
         run: zip ${{ env.zip_output_file_path }} tmignore-rs LICENSE README.md
       - name: Attest
+        id: attest
         if: github.event_name == 'release'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -54,7 +55,10 @@ jobs:
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload ${{ github.ref_name }} ${{ env.zip_output_file_path }}
+          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "$ATTESTATION_BUNDLE" "$zip_output_file_path.sigstore.json"
+          gh release upload ${{ github.ref_name }} ${{ env.zip_output_file_path }} "$zip_output_file_path.sigstore.json"
       - name: Compute SHA256
         run: shasum -a 256 ${{ env.zip_output_file_path }} | awk '{print $1}' > ${{ env.sha256_output_file_path }}
       - name: Upload SHA256 artifact
