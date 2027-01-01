@@ -195,7 +195,7 @@ impl Config {
             fails.push(ValidationFail::NoSearchDirectories);
         }
 
-        if config.debounce_duration >= Duration::from_secs(Self::MAX_DEBOUNCE_DURATION_SECS) {
+        if config.debounce_duration > Duration::from_secs(Self::MAX_DEBOUNCE_DURATION_SECS) {
             fails.push(ValidationFail::DebounceDurationTooLong);
         }
 
@@ -242,6 +242,7 @@ impl Default for Config {
 mod tests {
     use std::{path::PathBuf, time::Duration};
 
+    use rstest::rstest;
     use temp_dir_builder::TempDirectoryBuilder;
 
     use crate::config::{Config, ValidationError};
@@ -418,17 +419,21 @@ mod tests {
         assert!(result.unwrap_err().is::<ValidationError>());
     }
 
-    #[test]
-    fn test_debounce_duration_zero_without_unit() {
-        let json = r#"
-{ "search_directories": ["~"],
+    #[rstest]
+    #[case::zero_without_unit("0", Duration::ZERO)]
+    #[case::maximum("60s", Duration::from_secs(Config::MAX_DEBOUNCE_DURATION_SECS))]
+    fn test_debounce_duration(#[case] debounce_duration: &str, #[case] expected: Duration) {
+        let json = format!(
+            r#"
+{{ "search_directories": ["~"],
   "ignored_directories": [],
   "whitelist_patterns": [],
   "threads": 4,
-  "debounce_duration": "0" }
-"#;
+  "debounce_duration": "{debounce_duration}" }}
+"#
+        );
         let config = Config::load(json.as_bytes()).unwrap();
 
-        assert_eq!(Duration::ZERO, config.debounce_duration);
+        assert_eq!(expected, config.debounce_duration);
     }
 }
