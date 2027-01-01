@@ -26,7 +26,7 @@ signal-hook = "0.4.4"
 thiserror = "2"
 bytesize = "2.3.1"
 # rusqlite_migration 2.9.0 still requires rusqlite 0.43, and only rustqlite 0.44 support jiff 1.
-jiff = "0.2.46"
+jiff = "1.1.1"
 
 [build-dependencies]
 vergen = { version = "10.0.1", default-features = false }
