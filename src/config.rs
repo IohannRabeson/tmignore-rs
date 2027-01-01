@@ -102,14 +102,14 @@ pub enum ValidationFail {
     NotFound(PathBuf),
     #[error("No search directories")]
     NoSearchDirectories,
-    #[error("Debouce duration is too long (> 1 minute)")]
+    #[error("Debounce duration is too long (> 1 minute)")]
     DebounceDurationTooLong,
 }
 
 impl Config {
     pub const DEFAULT_DEBOUNCE_DURATION_SECS: u64 = 2;
     pub const DEFAULT_THREADS: usize = 4;
-    // If this value is changed the error text of DebouceDurationTooLong must be updated.
+    // If this value is changed the error text of DebounceDurationTooLong must be updated.
     pub const MAX_DEBOUNCE_DURATION_SECS: u64 = 60;
 
     pub fn load_or_create_file(file_path: impl AsRef<Path>) -> anyhow::Result<Self> {
@@ -405,7 +405,7 @@ mod tests {
     }
 
     #[test]
-    fn test_debouce_duration_too_big() {
+    fn test_debounce_duration_too_big() {
         let json = r#"
 { "search_directories": ["~"],
   "ignored_directories": [],
@@ -414,9 +414,13 @@ mod tests {
   "debounce_duration": "18446744073709551615s" }
 "#;
         let result = Config::load(json.as_bytes());
+        let error = result.unwrap_err();
 
-        assert!(result.is_err());
-        assert!(result.unwrap_err().is::<ValidationError>());
+        assert!(error.is::<ValidationError>());
+        assert_eq!(
+            "validation failed:\n - Debounce duration is too long (> 1 minute)\n",
+            error.to_string()
+        );
     }
 
     #[rstest]
