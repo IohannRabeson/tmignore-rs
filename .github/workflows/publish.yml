@@ -31,6 +31,7 @@ jobs:
       executable_output_file_path: "target/${{ matrix.rust-target }}/final/tmignore-rs"
       zip_output_file_path: "tmignore-rs_${{ github.ref_name }}_${{ matrix.label }}.zip"
       sha256_output_file_path: "sha256-${{ matrix.label }}.txt"
+      attestation_output_file_path: "attestation-${{ matrix.label }}.md"
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -46,6 +47,7 @@ jobs:
       - name: Zip
         run: zip ${{ env.zip_output_file_path }} tmignore-rs LICENSE README.md
       - name: Attest
+        id: attest
         if: github.event_name == 'release'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -62,6 +64,40 @@ jobs:
         with:
           name: sha256-${{ matrix.label }}
           path: ${{ env.sha256_output_file_path }}
+      - name: Write attestation link
+        if: github.event_name == 'release'
+        env:
+          ATTESTATION_URL: ${{ steps.attest.outputs.attestation-url }}
+        run: echo "- [$zip_output_file_path]($ATTESTATION_URL)" > "$attestation_output_file_path"
+      - name: Upload attestation link artifact
+        if: github.event_name == 'release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: attestation-${{ matrix.label }}
+          path: ${{ env.attestation_output_file_path }}
+
+  add-attestation-note:
+    if: github.event_name == 'release'
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Download attestation link artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: attestation-*
+          merge-multiple: true
+      - name: Append attestation links to the release description
+        run: |
+          gh release view "$TAG" --json body --jq .body > notes.md
+          printf '\n## Attestations\n' >> notes.md
+          cat attestation-aarch64.md attestation-x86-64.md >> notes.md
+          gh release edit "$TAG" --notes-file notes.md
 
   update-formula:
     if: github.event_name == 'release' && github.event.release.prerelease == false
