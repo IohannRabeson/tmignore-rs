@@ -30,6 +30,14 @@ xattr -cr tmignore-rs
 ```
 This is not needed if you install `tmignore-rs` using `brew`.
 
+You can verify that a downloaded zip was built by Github from the sources of this repository, using the [Github CLI](https://cli.github.com):
+```
+gh attestation verify tmignore-rs_<version>_aarch64.zip \
+  --repo IohannRabeson/tmignore-rs \
+  --signer-workflow IohannRabeson/tmignore-rs/.github/workflows/publish.yml \
+  --source-ref refs/tags/<version>
+```
+
 ### Nix
 If you use [Nix](https://nixos.org) with flakes enabled, you can install `tmignore-rs` directly from the repository:
 ```
