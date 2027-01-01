@@ -6,7 +6,7 @@ use std::{
 };
 
 use anyhow::anyhow;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use log::{debug, info};
 use rusqlite::{Connection, Row, Transaction, params};
 use rusqlite_migration::{HookResult, M, Migrations};
@@ -201,7 +201,7 @@ impl Cache {
     }
 
     fn set_last_update_transaction(transaction: &mut Transaction) -> anyhow::Result<()> {
-        let now = chrono::Utc::now();
+        let now = Timestamp::now();
 
         transaction.execute(Self::SQL_SET_LAST_UPDATE, params![now])?;
 
@@ -329,7 +329,7 @@ impl Cache {
     }
 
     /// Get the date and time of the last cache update.
-    pub fn last_update(&self) -> anyhow::Result<Option<DateTime<Utc>>> {
+    pub fn last_update(&self) -> anyhow::Result<Option<Timestamp>> {
         if self.get_version()? == 0 {
             return Err(anyhow!(
                 "last_update is only available for schema with version > 0"

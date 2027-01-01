@@ -4,8 +4,8 @@ use std::{
     path::PathBuf,
 };
 
-use chrono::{DateTime, Local};
 use clap::Subcommand;
+use jiff::tz::TimeZone;
 
 use crate::cache::Cache;
 
@@ -34,9 +34,9 @@ pub fn execute(cache: &Cache, writer: &mut impl Write, stat: Stats) -> anyhow::R
         }
         Stats::LastUpdate => match cache.last_update()? {
             Some(last_update) => {
-                let local_time: DateTime<Local> = last_update.with_timezone(&Local);
+                let local_time = last_update.to_zoned(TimeZone::system());
 
-                writeln!(writer, "{local_time}")?;
+                writeln!(writer, "{}", local_time.strftime("%F %T%.f %:z"))?;
             }
             None => writeln!(writer, "never")?,
         },
