@@ -58,7 +58,7 @@ The most important command is the `monitor` command:
 ```
 tmignore-rs monitor
 ```
-It will monitor the filesystem and update the list of paths to exclude from Time Machine backups every 60 seconds.
+It will monitor the filesystem and update the list of paths to exclude from Time Machine backups when changes are detected, after the delay set by [`debounce_duration`](#debounce_duration).
 
 This program loads `~/.config/tmignore-rs/config.json` as its configuration file, creating it on first run if it doesn't exist.  
 This configuration file is hot-reloaded so you don't need to restart tmignore-rs after modifying it.
